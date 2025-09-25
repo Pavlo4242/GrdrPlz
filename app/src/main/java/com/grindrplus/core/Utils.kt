@@ -48,12 +48,13 @@ object Utils {
 
         val chatArgsInstance = chatArgsClass.constructors.first().newInstance(
             conversationMetadataInstance,
-            "notification_chat_message", // str
+            "0xDEADBEEF", // str
             profileType,
             refererType,
             "0xDEADBEEF", // str2
             "0xDEADBEEF", // str3
             null,
+            null, // chatMediaDrawerArgs
             false,
             844
         )

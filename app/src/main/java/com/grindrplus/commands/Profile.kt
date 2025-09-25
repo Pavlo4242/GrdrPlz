@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.graphics.Color
 import android.widget.LinearLayout
 import android.widget.Toast
+import android.os.Environment
 import androidx.appcompat.widget.AppCompatTextView
 import com.grindrplus.GrindrPlus
 import com.grindrplus.core.Constants.NEWLINE
@@ -12,27 +13,26 @@ import com.grindrplus.core.Utils.openChat
 import com.grindrplus.core.Utils.openProfile
 import com.grindrplus.ui.Utils.copyToClipboard
 import com.grindrplus.ui.Utils.formatEpochSeconds
+import java.io.File
+import java.text.SimpleDateFormat
+import kotlinx.coroutines.*
+import java.util.*
 
-class Profile(
-    recipient: String,
-    sender: String
-) : CommandModule("Profile", recipient, sender) {
+class Profile(recipient: String, sender: String) : CommandModule("Profile", recipient, sender) {
+
     @Command("open", help = "Open a user's profile")
     fun open(args: List<String>) {
-        if (args.isNotEmpty()) {
-            return openProfile(args[0])
-        } else {
-            GrindrPlus.showToast(
-                Toast.LENGTH_LONG,
-                "Please provide valid ID"
-            )
+        if (args.isEmpty()) {
+            GrindrPlus.showToast(Toast.LENGTH_LONG, "Please provide valid ID")
+            return
         }
+        openProfile(args[0])
     }
 
     @Command("block", help = "Block a user")
     fun block(args: List<String>) {
         GrindrPlus.httpClient.blockUser(
-            if (args.isNotEmpty()) args[0] else sender,
+            args.firstOrNull() ?: sender,
             silent = args.contains("silent"),
             reflectInDb = !args.contains("no-reflect")
         )
@@ -40,12 +40,14 @@ class Profile(
 
     @Command("clear", aliases = ["reset"], help = "Reset chat with a user")
     fun reset(args: List<String>) {
-        val profileId = if (args.isNotEmpty()) args[0] else sender
+        val profileId = args.firstOrNull() ?: sender
         GrindrPlus.shouldTriggerAntiblock = false
-        block(listOf(profileId, "silent", "no-reflect"))
-        Thread.sleep(200)
-        unblock(listOf(profileId, "silent", "no-reflect"))
-        Thread.sleep(200)
+
+        listOf(::block, ::unblock).forEach { command ->
+            command(listOf(profileId, "silent", "no-reflect"))
+            Thread.sleep(200)
+        }
+
         openChat("$recipient:$profileId")
         Thread.sleep(200)
         GrindrPlus.shouldTriggerAntiblock = true
@@ -54,7 +56,7 @@ class Profile(
     @Command("unblock", help = "Unblock a user")
     fun unblock(args: List<String>) {
         GrindrPlus.httpClient.unblockUser(
-            if (args.isNotEmpty()) args[0] else sender,
+            args.firstOrNull() ?: sender,
             silent = args.contains("silent"),
             reflectInDb = !args.contains("no-reflect")
         )
@@ -62,211 +64,155 @@ class Profile(
 
     @Command("chat", help = "Open chat with a user")
     fun chat(args: List<String>) {
-        if (args.isNotEmpty()) {
-            return openChat("$recipient:${args[0]}")
-        } else {
-            GrindrPlus.showToast(
-                Toast.LENGTH_LONG,
-                "Please provide valid ID"
-            )
+        if (args.isEmpty()) {
+            GrindrPlus.showToast(Toast.LENGTH_LONG, "Please provide valid ID")
+            return
         }
-    }
-
-    @Command("favorite", aliases = ["fav", "favourite"], help = "Favorite a user")
-    fun favorite(args: List<String>) {
-        val profileId = if (args.isNotEmpty()) args[0] else sender
-        GrindrPlus.httpClient.favorite(profileId, silent = false)
-    }
-
-    @Command("unfavorite", aliases = ["unfav", "unfavourite"], help = "Unfavorite a user")
-    fun unfavorite(args: List<String>) {
-        if (args.isNotEmpty() && args[0] == "all") {
-            GrindrPlus.executeAsync {
-                val favorites = GrindrPlus.httpClient.getFavorites()
-                Thread.sleep(1000)
-                favorites.forEach { GrindrPlus.httpClient.unfavorite(it.first, silent = true) }
-            }
-        }
-        val profileId = if (args.isNotEmpty()) args[0] else sender
-        GrindrPlus.httpClient.unfavorite(profileId, silent = false)
-    }
-
-    @Command("blocks", help = "Get a list of blocked users")
-    fun blocks(args: List<String>) {
-        GrindrPlus.executeAsync {
-            val blocks = GrindrPlus.httpClient.getBlocks()
-            val blockList = blocks.joinToString("\n") { "• $it" }
-            GrindrPlus.runOnMainThreadWithCurrentActivity { activity ->
-                val dialogView = LinearLayout(activity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(60, 40, 60, 40)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    )
-                }
-
-                val textView = AppCompatTextView(activity).apply {
-                    text = blockList
-                    textSize = 14f
-                    setTextColor(Color.WHITE)
-                    setPadding(20, 20, 20, 20)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        setMargins(0, 20, 0, 0)
-                    }
-                }
-
-                dialogView.addView(textView)
-
-                AlertDialog.Builder(activity)
-                    .setTitle("Blocked users")
-                    .setView(dialogView)
-                    .setPositiveButton("Copy") { _, _ ->
-                        copyToClipboard("Blocked users", blocks.joinToString("\n") { it })
-                    }
-                    .setNegativeButton("Close") { dialog, _ ->
-                        dialog.dismiss()
-                    }
-                    .setNeutralButton("Export") { _, _ ->
-                        val file = GrindrPlus.context.getFileStreamPath("blocks.txt")
-                        file.writeText(blocks.joinToString("\n") { it })
-                        GrindrPlus.showToast(
-                            Toast.LENGTH_LONG,
-                            "Exported blocked users. Use Mod Settings to access the file!"
-                        )
-                    }
-                    .create()
-                    .show()
-            }
-        }
+        openChat("$recipient:${args[0]}")
     }
 
     @Command("favorites", aliases = ["favourites", "favs"], help = "Get a list of favorited users")
     fun favorites(args: List<String>) {
         GrindrPlus.executeAsync {
-            val favorites = GrindrPlus.httpClient.getFavorites()
-            val favoriteList = favorites.joinToString("\n") { "• ${it.first}" }
-
-            val favoriteListExport = favorites.joinToString("\n") {
-                val sanitizedNote = it.second.replace("\r\n", NEWLINE).replace("\r", NEWLINE).replace("\n", NEWLINE)
-                val sanitizedPhone = it.third.replace("\r\n", NEWLINE).replace("\r", NEWLINE).replace("\n", NEWLINE)
-                "${it.first}|||$sanitizedNote|||$sanitizedPhone"
-            }
-
-            GrindrPlus.runOnMainThreadWithCurrentActivity { activity ->
-                val dialogView = LinearLayout(activity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(60, 40, 60, 40)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    )
+            try {
+                val favorites = withContext(Dispatchers.IO) {
+                    GrindrPlus.httpClient.getFavorites()
                 }
-
-                val textView = AppCompatTextView(activity).apply {
-                    text = favoriteList
-                    textSize = 14f
-                    setTextColor(Color.WHITE)
-                    setPadding(20, 20, 20, 20)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        setMargins(0, 20, 0, 0)
-                    }
+                val content = favorites.joinToString("\n") {
+                    "${it.first}|||${it.second.replaceLineEndings(NEWLINE)}|||${it.third.replaceLineEndings(NEWLINE)}"
                 }
-
-                dialogView.addView(textView)
-
-                AlertDialog.Builder(activity)
-                    .setTitle("Favorited users")
-                    .setView(dialogView)
-                    .setPositiveButton("Copy") { _, _ ->
-                        copyToClipboard("Favorited users", favoriteList)
-                    }
-                    .setNegativeButton("Close") { dialog, _ ->
-                        dialog.dismiss()
-                    }
-                    .setNeutralButton("Export") { _, _ ->
-                        val file = GrindrPlus.context.getFileStreamPath("favorites.txt")
-                        file.writeText(favoriteListExport)
-                        GrindrPlus.showToast(
-                            Toast.LENGTH_LONG,
-                            "Exported favorited users. Use Mod Settings to access the file!"
-                        )
-                    }
-                    .create()
-                    .show()
+                GrindrPlus.runOnMainThreadWithCurrentActivity { activity ->
+                    createListDialog(activity, "Favorited users", content, "favorites")
+                }
+            } catch (e: Exception) {
+                GrindrPlus.showToast(Toast.LENGTH_LONG, "Error getting favorites: ${e.message}")
             }
         }
     }
 
+    @Command("unfavorite", aliases = ["unfav", "unfavourite"], help = "Unfavorite a user")
+    fun unfavorite(args: List<String>) {
+        if (args.firstOrNull() == "all") {
+            GrindrPlus.executeAsync {
+                try {
+                    val favorites = withContext(Dispatchers.IO) {
+                        GrindrPlus.httpClient.getFavorites()
+                    }
+                    favorites.forEach {
+                        GrindrPlus.httpClient.unfavorite(it.first, silent = true)
+                    }
+                } catch (e: Exception) {
+                    // Handle error if needed
+                }
+            }
+            return
+        }
+        GrindrPlus.httpClient.unfavorite(args.firstOrNull() ?: sender, silent = false)
+    }
+
+    @Command("blocks", help = "Get a list of blocked users")
+    fun blocks(args: List<String>) {
+        GrindrPlus.executeAsync {
+            try {
+                val blocks = withContext(Dispatchers.IO) {
+                    GrindrPlus.httpClient.getBlocks()
+                }
+                val content = blocks.joinToString("\n")
+                GrindrPlus.runOnMainThreadWithCurrentActivity { activity ->
+                    createListDialog(activity, "Blocked users", content, "blocks")
+                }
+            } catch (e: Exception) {
+                GrindrPlus.showToast(Toast.LENGTH_LONG, "Error getting blocks: ${e.message}")
+            }
+        }
+    }
+
+
     @Command("report", help = "Report a user")
     fun report(args: List<String>) {
-        val profileId = if (args.isNotEmpty()) args[0] else sender
-        val reason = if (args.size > 1) args[1] else "SPAM"
-        GrindrPlus.httpClient.reportUser(profileId, reason)
+        GrindrPlus.httpClient.reportUser(
+            args.firstOrNull() ?: sender,
+            args.getOrNull(1) ?: "SPAM"
+        )
     }
 
     @SuppressLint("SetTextI18n")
     @Command("id", help = "Get and copy profile IDs")
     fun id(args: List<String>) {
-        val accountCreationTime = formatEpochSeconds(
-            GrindrPlus.spline.invert(sender.toDouble()).toLong())
+        val creationTime = formatEpochSeconds(GrindrPlus.spline.invert(sender.toDouble()).toLong())
 
         GrindrPlus.runOnMainThreadWithCurrentActivity { activity ->
-            val dialogView = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(60, 0, 60, 0)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            }
-
-            val textView = activity.let {
-                AppCompatTextView(it).apply {
-                    text = "• Your ID: $recipient\n• Profile ID: $sender\n• Estimated creation: $accountCreationTime"
-                    textSize = 18f
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    )
-                }
-            }
-
-            dialogView.addView(textView)
-
             AlertDialog.Builder(activity)
                 .setTitle("Profile IDs")
-                .setView(dialogView)
-                .setPositiveButton("Copy my ID") { _, _ ->
-                    copyToClipboard("Your ID", recipient)
-                }
-                .setNegativeButton("Copy profile ID") { _, _ ->
-                    copyToClipboard("Profile ID", sender)
-                }
-                .setNeutralButton("Close") { dialog, _ ->
-                    dialog.dismiss()
-                }
+                .setMessage("• Your ID: $recipient\n• Profile ID: $sender\n• Estimated creation: $creationTime")
+                .setPositiveButton("Copy my ID") { _, _ -> copyToClipboard("Your ID", recipient) }
+                .setNegativeButton("Copy profile ID") { _, _ -> copyToClipboard("Profile ID", sender) }
+                .setNeutralButton("Close", null)
                 .create()
-                .also { alertDialog ->
-                    alertDialog.show()
-                    alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnLongClickListener {
-                        copyToClipboard("Your ID", " $recipient")
-                        alertDialog.dismiss()
-                        true
-                    }
-
-                    alertDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnLongClickListener {
-                        copyToClipboard("Profile ID", " $sender")
-                        alertDialog.dismiss()
-                        true
-                    }
+                .apply {
+                    show()
+                    setupLongClickCopy(getButton(AlertDialog.BUTTON_POSITIVE), recipient)
+                    setupLongClickCopy(getButton(AlertDialog.BUTTON_NEGATIVE), sender)
                 }
         }
     }
+
+    private fun showListDialog(title: String, filePrefix: String, contentProvider: () -> String) {
+        GrindrPlus.executeAsync {
+            val content = contentProvider()
+            GrindrPlus.runOnMainThreadWithCurrentActivity { activity ->
+                createListDialog(activity, title, content, filePrefix)
+            }
+        }
+    }
+
+    private fun createListDialog(activity: android.app.Activity, title: String, content: String, filePrefix: String) {
+        val displayContent = if (filePrefix == "favorites") {
+            content.split("\n").joinToString("\n") { line ->
+                val parts = line.split("|||")
+                "• ${parts.getOrElse(0) { line }}"
+            }
+        } else {
+            content.split("\n").joinToString("\n") { "• $it" }
+        }
+
+        val textView = AppCompatTextView(activity).apply {
+            text = displayContent
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setPadding(50, 30, 50, 30) // Use consistent padding
+        }
+
+        AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setView(textView)
+            .setPositiveButton("Copy") { _, _ -> copyToClipboard(title, content) }
+            .setNegativeButton("Close", null)
+            .setNeutralButton("Export") { _, _ -> exportToFile(filePrefix, content) }
+            .show()
+    }
+
+    private fun exportToFile(prefix: String, content: String) {
+        try {
+            val file = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "GrindrPlus/${prefix}_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.txt"
+            ).apply { parentFile?.mkdirs() }
+
+            file.writeText(content)
+            GrindrPlus.showToast(Toast.LENGTH_LONG, "Exported to Downloads/GrindrPlus/")
+        } catch (e: Exception) {
+            GrindrPlus.showToast(Toast.LENGTH_LONG, "Export failed: ${e.message}")
+        }
+    }
+
+    private fun setupLongClickCopy(button: android.widget.Button, text: String) {
+        button.setOnLongClickListener {
+            copyToClipboard("Profile ID", text)
+            true
+        }
+    }
 }
+
+private fun String.replaceLineEndings(replacement: String) =
+    replace("\r\n", replacement).replace("\r", replacement).replace("\n", replacement)

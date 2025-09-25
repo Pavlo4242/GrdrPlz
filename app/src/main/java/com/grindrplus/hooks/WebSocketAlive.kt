@@ -13,12 +13,12 @@ import com.grindrplus.utils.hook
 import de.robv.android.xposed.XposedHelpers.callMethod
 
 class WebSocketAlive : Hook(
-    "Keep Alive WebSocket",
+    "Background WebSocket Keep Alive",
     "Prevents WebSocket disconnections when app goes to background. Causes battery drain, use with caution."
 ) {
     private val safeDkLifecycleManager = "com.safedk.android.internal.b"
     private val webSocketClientImpl = "com.grindrapp.android.network.websocket.WebSocketClientImpl"
-    private val webSocketFactory = "Ab.p"
+    private val webSocketFactory = "Aa.p"
 
     override fun init() {
         hookSafeDkBackgroundDetection()
@@ -34,14 +34,9 @@ class WebSocketAlive : Hook(
             }
 
             findClass(safeDkLifecycleManager).hook("a", HookStage.BEFORE) { param ->
-                if (param.args().isNotEmpty()) {
-                    val isBackground = param.arg<Boolean>(0)
-                    if (isBackground) {
-                        logd("Preventing SafeDK from setting background state")
-                        param.setResult(null)
-                    }
-                } else {
-                    logd("SafeDK method 'a' called with no parameters")
+                val isBackground = param.arg<Boolean>(0)
+                if (isBackground) {
+                    logd("Preventing SafeDK from setting background state")
                     param.setResult(null)
                 }
             }
@@ -53,20 +48,16 @@ class WebSocketAlive : Hook(
 
             findClass(safeDkLifecycleManager).hook("onActivityStopped", HookStage.BEFORE) { param ->
                 logd("Intercepting SafeDK onActivityStopped")
-                if (param.args().isNotEmpty()) {
-                    handleActivityStopped(param as HookAdapter<Any>)
-                }
+                handleActivityStopped(param as HookAdapter<Any>)
                 param.setResult(null)
             }
 
             findClass(safeDkLifecycleManager).hook("registerBackgroundForegroundListener", HookStage.AFTER) { param ->
-                if (param.args().isNotEmpty()) {
-                    val listener = param.arg<Any>(0)
-                    try {
-                        callMethod(listener, "h")
-                    } catch (e: Exception) {
-                        // that's fine, we just want to ensure the listener is registered
-                    }
+                val listener = param.arg<Any>(0)
+                try {
+                    callMethod(listener, "h")
+                } catch (e: Exception) {
+                    // that's fine, we just want to ensure the listener is registered
                 }
             }
         } catch (e: Exception) {

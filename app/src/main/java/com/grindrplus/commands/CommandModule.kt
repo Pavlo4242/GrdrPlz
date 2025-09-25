@@ -8,6 +8,7 @@ abstract class CommandModule(
     protected val name: String,
     protected val recipient: String,
     protected val sender: String
+
 ) {
     fun handle(inputCommand: String, args: List<String>): Boolean {
         val commandMethod = this::class.java.methods.firstOrNull {

@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
@@ -72,16 +71,13 @@ import com.grindrplus.bridge.NotificationActionReceiver
 import com.grindrplus.core.Config
 import com.grindrplus.core.Constants.GRINDR_PACKAGE_NAME
 import com.grindrplus.core.Logger
-import com.grindrplus.manager.MainNavItem.*
 import com.grindrplus.manager.ui.BlockLogScreen
 import com.grindrplus.manager.ui.CalculatorScreen
 import com.grindrplus.manager.ui.HomeScreen
 import com.grindrplus.manager.ui.InstallPage
 import com.grindrplus.manager.ui.SettingsScreen
-import com.grindrplus.manager.ui.NotificationScreen
 import com.grindrplus.manager.ui.theme.GrindrPlusTheme
 import com.grindrplus.manager.utils.FileOperationHandler
-import com.grindrplus.manager.utils.isLSPosed
 import com.grindrplus.utils.HookManager
 import com.grindrplus.utils.TaskManager
 import com.onebusaway.plausible.android.AndroidResourcePlausibleConfig
@@ -115,15 +111,11 @@ sealed class MainNavItem(
 
     data object BlockLog : MainNavItem(Icons.Filled.History, "Block Log", { BlockLogScreen(this) })
 
-    data object Notifications : MainNavItem(Icons.Filled.Newspaper, "News", { NotificationScreen(this) })
-
     // data object Albums : MainNavItem(Icons.Rounded.PhotoAlbum, "Albums", { ComingSoon() })
     // data object Experiments : MainNavItem(Icons.Rounded.Science, "Experiments", { ComingSoon() })
 
     companion object {
-        val VALUES by lazy {
-            listOf(InstallPage, BlockLog, Home, Notifications, Settings)
-        }
+        val VALUES by lazy { listOf(InstallPage, Home, BlockLog, Settings) }
     }
 }
 
@@ -549,7 +541,7 @@ class MainActivity : ComponentActivity() {
                         content = { innerPadding ->
                             NavHost(
                                 navController,
-                                startDestination = Home.toString()
+                                startDestination = MainNavItem.Home.toString()
                             ) {
                                 for (item in MainNavItem.VALUES) {
                                     composable(item.toString()) {
@@ -566,7 +558,7 @@ class MainActivity : ComponentActivity() {
                                 var selectedItem by remember { mutableIntStateOf(0) }
                                 var currentRoute =
                                     navController.currentBackStackEntryAsState().value?.destination?.route
-                                        ?: Home.toString()
+                                        ?: MainNavItem.Home.toString()
 
                                     MainNavItem.VALUES.forEachIndexed { index, navigationItem ->
                                         if (navigationItem.toString() == currentRoute) {
